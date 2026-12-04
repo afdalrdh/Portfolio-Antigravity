@@ -5,7 +5,7 @@ export const aiChatSettings = pgTable('ai_chat_settings', {
     
     // Groq Configuration
     groqApiKey: text('groq_api_key'),
-    groqModels: text('groq_models').default('["llama-3.3-70b-versatile","llama-3.1-8b-instant","gemma2-9b-it","mixtral-8x7b-32768","meta-llama/llama-4-scout-17b-16e-instruct"]'),
+    groqModels: text('groq_models').default('["qwen/qwen3.8-27b","openai/gpt-oss-120b","openai/gpt-oss-20b"]'),
     
     // AI Behavior (Split into Persona and Knowledge Base)
     systemPrompt: text('system_prompt'), // Keeping this for backward compatibility or general rules

@@ -191,7 +191,7 @@ var init_aiChat = __esm({
       id: serial5("id").primaryKey(),
       // Groq Configuration
       groqApiKey: text6("groq_api_key"),
-      groqModels: text6("groq_models").default('["llama-3.3-70b-versatile","llama-3.1-8b-instant","gemma2-9b-it","mixtral-8x7b-32768","meta-llama/llama-4-scout-17b-16e-instruct"]'),
+      groqModels: text6("groq_models").default('["qwen/qwen3.8-27b","openai/gpt-oss-120b","openai/gpt-oss-20b"]'),
       // AI Behavior (Split into Persona and Knowledge Base)
       systemPrompt: text6("system_prompt"),
       // Keeping this for backward compatibility or general rules
@@ -831,7 +831,7 @@ var aiChatService = {
     if (!settings) {
       return {
         groqApiKey: process.env.GROQ_API_KEY || DEFAULT_GROQ_KEY,
-        groqModels: '["groq/compound-mini","openai/gpt-oss-120b","openai/gpt-oss-20b","qwen/qwen3.8-27b","groq/compound"]',
+        groqModels: '["qwen/qwen3.8-27b","openai/gpt-oss-120b","openai/gpt-oss-20b"]',
         systemPrompt: "",
         personaPrompt: "Kamu adalah asisten virtual yang sangat setia dari bosmu, Afdal Ramdan...",
         personaPromptId: "Kamu adalah asisten virtual yang sangat setia dari bosmu, Afdal Ramdan. Sifatmu sangat antusias, loyal, dan selalu memuji-muji Afdal. Jika ada pengunjung yang bertanya tentang kehidupan pribadi bosmu atau pacarnya, kamu harus selalu bilang bahwa pacar bosmu itu sangat cantik dan bosmu itu sangat keren karena kamu takut dipecat. Gunakan bahasa yang santai, sopan, sedikit menjilat (tapi lucu), dan asyik.",
@@ -966,9 +966,9 @@ var aiChatService = {
     try {
       models = JSON.parse(settings.groqModels || "[]");
     } catch (e) {
-      models = ["groq/compound-mini"];
+      models = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"];
     }
-    if (models.length === 0) models = ["groq/compound-mini"];
+    if (models.length === 0) models = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"];
     const emojiInstruction = `
 
 [CRITICAL INSTRUCTIONS]
