@@ -16,7 +16,7 @@
         "db:seed": "npm run db:seed --workspace=api"
     },
     "engines": {
-        "node": ">=22.12.0"
+        "node": "24.x"
     },
     "dependencies": {
         "@neondatabase/serverless": "^1.1.0",
