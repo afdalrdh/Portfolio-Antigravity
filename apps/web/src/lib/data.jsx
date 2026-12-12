@@ -11,7 +11,19 @@ const cache = new Map();
 
 // Number of hooks still waiting for their first data. The intro loader stays up until this is 0.
 let waiting = 0;
+const listeners = new Set();
+const setWaiting = (n) => { waiting = n; listeners.forEach((fn) => fn(waiting)); };
 export const isDataReady = () => waiting === 0;
+/** Subscribe to the number of pages still loading (for the top progress bar). */
+export function onWaitingChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+/** Load data into the cache ahead of time (on link hover / idle), so the next page opens instantly. */
+const inflight = new Map();
+export function prefetch(key, fetcher) {
+    if (typeof window === 'undefined' || cache.has(key) || inflight.has(key)) return;
+    const p = fetcher().then((data) => { cache.set(key, data); }).catch(() => {}).finally(() => inflight.delete(key));
+    inflight.set(key, p);
+}
 
 export function DataProvider({ initial = {}, children }) {
     return <DataContext.Provider value={initial}>{children}</DataContext.Provider>;
@@ -29,8 +41,8 @@ export function useData(key, fetcher) {
         const known = initial[key] ?? cache.get(key);
         setState({ data: known, error: null, loading: known === undefined });
         let counted = known === undefined;
-        if (counted) waiting += 1;
-        const settle = () => { if (counted) { counted = false; waiting -= 1; } };
+        if (counted) setWaiting(waiting + 1);
+        const settle = () => { if (counted) { counted = false; setWaiting(waiting - 1); } };
         fetcher()
             .then((data) => {
                 cache.set(key, data);

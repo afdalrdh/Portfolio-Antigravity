@@ -4,6 +4,7 @@ import { useData } from '../lib/data';
 import Seo from '../components/site/Seo';
 import Media from '../components/site/Media';
 import { isGif, isVideo } from '../utils/media';
+import { prefetchRoute } from '../lib/prefetch';
 import NotFound from './NotFound';
 import { ArrowLeft, ArrowRight, ArrowUpRight } from '../components/site/Icons';
 import { linkify, paragraphs } from '../utils/text';
@@ -158,14 +159,14 @@ export default function ProjectDetail() {
                         {(p.prev || p.next) && (
                             <nav className="cs-pager" aria-label="More projects">
                                 {p.prev ? (
-                                    <Link to={`/project/${p.prev.slug}`} className="cs-pager-link cs-pager-link--prev">
+                                    <Link to={`/project/${p.prev.slug}`} onMouseEnter={() => prefetchRoute(`/project/${p.prev.slug}`)} className="cs-pager-link cs-pager-link--prev">
                                         <span className="cs-pager-label"><ArrowLeft width={14} height={14} /> Previous project</span>
                                         <span className="cs-pager-title">{p.prev.title}</span>
                                         {p.prev.category && <span className="cs-pager-sub">{p.prev.category}</span>}
                                     </Link>
                                 ) : <span />}
                                 {p.next && p.next.slug !== p.slug && (
-                                    <Link to={`/project/${p.next.slug}`} className="cs-pager-link cs-pager-link--next">
+                                    <Link to={`/project/${p.next.slug}`} onMouseEnter={() => prefetchRoute(`/project/${p.next.slug}`)} className="cs-pager-link cs-pager-link--next">
                                         <span className="cs-pager-label">Next project <ArrowRight width={14} height={14} /></span>
                                         <span className="cs-pager-title">{p.next.title}</span>
                                         {p.next.category && <span className="cs-pager-sub">{p.next.category}</span>}

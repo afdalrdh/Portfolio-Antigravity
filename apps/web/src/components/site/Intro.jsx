@@ -38,7 +38,7 @@ export default function Intro({ text = 'afdalrdh.', enabled = true }) {
 
         const fill = el.querySelector('.intro-fill');
         const count = el.querySelector('.intro-count b');
-        const start = performance.now();
+        let start = performance.now();
         const MIN = 2000; // long enough to watch the wordmark fill up
         const MAX = 6000; // never hold visitors longer than this
         let loaded = document.readyState === 'complete';
@@ -46,7 +46,21 @@ export default function Intro({ text = 'afdalrdh.', enabled = true }) {
         window.addEventListener('load', onLoad, { once: true });
         let fontsReady = !document.fonts;
         document.fonts?.ready?.then(() => { fontsReady = true; });
-        el.classList.add('is-ready');
+
+        // Show the wordmark only once its own font has loaded, so it never flashes in a fallback font
+        let begun = false;
+        const begin = () => {
+            if (begun) return;
+            begun = true;
+            start = performance.now();
+            el.classList.add('is-ready');
+            // after the letters have risen in, let them bob gently while we wait
+            setTimeout(() => { if (!el.classList.contains('is-leaving')) el.classList.add('is-waving'); }, 1300);
+            requestAnimationFrame(tick);
+        };
+        const fontReq = document.fonts?.load ? document.fonts.load('800 100px "Bricolage Grotesque Variable"') : Promise.resolve();
+        fontReq.then(begin, begin);
+        setTimeout(begin, 1500); // don't wait forever on a slow font
 
         let shown = 0;
         const tick = (now) => {
@@ -61,15 +75,15 @@ export default function Intro({ text = 'afdalrdh.', enabled = true }) {
             if (count) count.textContent = String(shown);
             if (shown >= 100) {
                 setTimeout(() => {
+                    el.classList.remove('is-waving');
                     el.classList.add('is-leaving');
                     html.classList.remove('intro-on');
-                    setTimeout(() => el.remove(), 950);
+                    setTimeout(() => el.remove(), 1350);
                 }, 250);
                 return;
             }
             requestAnimationFrame(tick);
         };
-        requestAnimationFrame(tick);
         // No cleanup: the intro always finishes once started.
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

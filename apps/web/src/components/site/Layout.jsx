@@ -6,6 +6,8 @@ import { isLottie, loadLottieWhenIdle } from '../chat/lottie';
 import { Close, Menu, Moon, Sparkle, Sun, SocialIcon, socialKey, socialLabel } from './Icons';
 import { useReveal } from './motion';
 import Intro from './Intro';
+import RouteProgress from './RouteProgress';
+import { prefetchRoute, prefetchMainPages } from '../../lib/prefetch';
 
 const ChatPanel = lazy(() => import('../chat/ChatPanel'));
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -126,8 +128,9 @@ function Header({ onOpenChat, chatEnabled }) {
                             end={l.end}
                             data-active={i === activeIndex}
                             className={`nav-link${litIndex === i ? ' is-lit' : ''}`}
-                            onMouseEnter={(e) => { setHovered(i); moveTo(e.currentTarget); }}
-                            onFocus={(e) => moveTo(e.currentTarget)}
+                            onMouseEnter={(e) => { setHovered(i); moveTo(e.currentTarget); prefetchRoute(l.to); }}
+                            onFocus={(e) => { moveTo(e.currentTarget); prefetchRoute(l.to); }}
+                            onTouchStart={() => prefetchRoute(l.to)}
                         >
                             {l.label}
                         </NavLink>
@@ -242,6 +245,8 @@ export default function Layout() {
         }
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+    useEffect(() => { prefetchMainPages(); }, []);
+
     useEffect(() => {
         if (!location.hash) window.scrollTo(0, 0);
     }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -254,6 +259,7 @@ export default function Layout() {
     return (
         <>
             <Intro text={site?.settings?.intro?.text} enabled={site?.settings?.intro?.enabled !== false} />
+            <RouteProgress />
             <a href="#main" className="skip-link">Skip to content</a>
             <Header onOpenChat={openChat} chatEnabled={chatSettings?.isEnabled !== false} />
             <main id="main" className="site-main">

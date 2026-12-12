@@ -6,6 +6,7 @@ import Media from '../components/site/Media';
 import CraftBento from '../components/site/CraftBento';
 import Process from '../components/site/Process';
 import ContactCta from '../components/site/ContactCta';
+import { prefetchRoute } from '../lib/prefetch';
 import { resumeUrl, SocialRow } from '../components/site/Layout';
 import { ArrowUpRight, WhatsApp, FileText } from '../components/site/Icons';
 import { imageUrl } from '../utils/media';
@@ -13,7 +14,7 @@ import { safeHeadline } from '../utils/text';
 
 function ProjectCard({ project, priority, index }) {
     return (
-        <Link to={`/project/${project.slug}`} className="work-card" data-reveal style={{ '--delay': `${(index % 2) * 80}ms` }}>
+        <Link to={`/project/${project.slug}`} onMouseEnter={() => prefetchRoute(`/project/${project.slug}`)} onTouchStart={() => prefetchRoute(`/project/${project.slug}`)} className="work-card" data-reveal style={{ '--delay': `${(index % 2) * 80}ms` }}>
             <div className="work-card-media">
                 <Media src={project.coverImageUrl} alt={`${project.title} — ${project.category || 'case study'}`} width={1000} sizes="(max-width: 760px) 100vw, 470px" priority={priority} aspect="16 / 10" />
             </div>
