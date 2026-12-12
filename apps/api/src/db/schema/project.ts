@@ -5,6 +5,11 @@ export const projects = pgTable('projects', {
     title: text('title').notNull(),
     category: text('category'),
     slug: text('slug').notNull().unique(),
+    // Short, benefit-oriented headline shown on cards ("Simplifying monthly fee collection")
+    tagline: text('tagline'),
+    // 1–2 sentence summary, used on the case study header and as the SEO description
+    summary: text('summary'),
+    role: text('role'),
     company: text('company'),
     year: text('year'),
     liveLink: text('live_link'),

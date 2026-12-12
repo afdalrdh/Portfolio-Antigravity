@@ -5,3 +5,4 @@ export * from './contact.js';
 export * from './project.js';
 export * from './aiChat.js';
 export * from './labs.js';
+export * from './site.js';

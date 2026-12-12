@@ -1,131 +1,116 @@
-import { db } from '../db/index';
-import { aboutPage, aboutTools, experiences, certifications, galleryImages } from '../db/schema/about.js';
-import { eq, sql } from 'drizzle-orm';
+import { db } from '../db/index.js';
+import { runAll } from '../db/batch.js';
+import { aboutPage, aboutTools, experiences, certifications, galleryImages, education } from '../db/schema/about.js';
+import { eq } from 'drizzle-orm';
+
+/** Turn the legacy HTML bio into plain paragraphs ("\n\n"-separated). */
+export function htmlToText(html: string) {
+    return (html || '')
+        .replace(/<h1[^>]*>[\s\S]*?<\/h1>/gi, '')
+        .replace(/<a[^>]*href="mailto:([^"]+)"[^>]*>[\s\S]*?<\/a>/gi, '$1')
+        .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+const safe = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
 
 export const aboutService = {
     async getAboutPage() {
-        try {
-            const [page] = await db.select().from(aboutPage).limit(1);
-            const tools = await db.select().from(aboutTools).orderBy(aboutTools.sortOrder);
-            const exps = await db.select().from(experiences).orderBy(experiences.sortOrder);
-            const certs = await db.select().from(certifications).orderBy(certifications.sortOrder);
-            const gallery = await db.select().from(galleryImages).orderBy(galleryImages.sortOrder);
-            if (page) {
-                return { page, tools, experiences: exps, certifications: certs, galleryImages: gallery };
-            }
-        } catch (err) {
-            console.warn('DB query failed, using fallback about page:', (err as any)?.message);
-        }
-
+        const [pageRows, tools, exps, certs, gallery, edu] = await Promise.all([
+            db.select().from(aboutPage).limit(1),
+            db.select().from(aboutTools).orderBy(aboutTools.sortOrder),
+            db.select().from(experiences).orderBy(experiences.sortOrder),
+            db.select().from(certifications).orderBy(certifications.sortOrder),
+            db.select().from(galleryImages).orderBy(galleryImages.sortOrder),
+            safe(db.select().from(education).orderBy(education.sortOrder), [] as any[]),
+        ]);
+        const page = pageRows[0] || { id: 0, bioDescription: '', bio: '' };
         return {
-            page: {
-                id: 1,
-                bioDescription: `<h1 class="font-script about-greeting text-accent">Hey, I'm Afdal! 🤠</h1>
-<p>I research user behaviors and design intuitive digital experiences as a UI/UX Designer with 4 years of experience. I graduated from Politeknik Negeri Bandung and currently work at Padepokan Tujuh Sembilan.</p>`,
-            },
-            tools: [
-                { id: 1, name: 'Figma', iconCode: 'FiFigma', sortOrder: 0 },
-                { id: 2, name: 'Photoshop', iconCode: 'SiAdobephotoshop', sortOrder: 1 },
-                { id: 3, name: 'Illustrator', iconCode: 'SiAdobeillustrator', sortOrder: 2 },
-            ],
-            experiences: [
-                { id: 1, logoUrl: '', title: 'UI/UX Designer', company: 'eDOT', dateStart: 'Jan 2024', dateEnd: 'Present', contractType: 'Contract', sortOrder: 0 },
-                { id: 2, logoUrl: '', title: 'UI/UX Designer', company: 'Padepokan Tujuh Sembilan', dateStart: 'Dec 2023', dateEnd: 'Present', contractType: 'Contract', sortOrder: 1 },
-            ],
-            certifications: [
-                { id: 1, logoUrl: '', title: 'Google UX Design', issuer: 'Google', dateStart: 'Jul 2024', dateEnd: '', sortOrder: 0 },
-            ],
-            galleryImages: [
-                { id: 1, imageUrl: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&q=80&w=600', sortOrder: 0 },
-            ]
+            page: { ...page, bio: page.bio || htmlToText(page.bioDescription || '') },
+            tools,
+            experiences: exps,
+            education: edu,
+            certifications: certs,
+            galleryImages: gallery,
         };
     },
 
+    /**
+     * Replace the About content. Lists are replaced wholesale (delete + insert) in one
+     * atomic batch, so a failed save never leaves the page half-empty.
+     */
     async updateAboutPage(data: any) {
-        // Use a transaction so if anything fails, nothing is lost
-        return await db.transaction(async (tx) => {
-            // Update bio description
-            const bio = data.page?.bioDescription ?? data.bioDescription;
-            const [existing] = await tx.select().from(aboutPage).limit(1);
-
+        const queries: any[] = [];
+        const [existing] = await db.select().from(aboutPage).limit(1);
+        const bio = data.page?.bio ?? data.bio;
+        if (bio !== undefined) {
             if (existing) {
-                await tx.update(aboutPage).set({
-                    bioDescription: bio,
-                    updatedAt: new Date(),
-                }).where(eq(aboutPage.id, existing.id));
+                queries.push(db.update(aboutPage).set({ bio, updatedAt: new Date() }).where(eq(aboutPage.id, existing.id)));
             } else {
-                await tx.insert(aboutPage).values({
-                    bioDescription: bio,
-                });
+                queries.push(db.insert(aboutPage).values({ bio, bioDescription: '' }));
             }
+        }
 
-            // Replace tools
-            if (data.tools) {
-                await tx.delete(aboutTools);
-                if (data.tools.length > 0) {
-                    await tx.insert(aboutTools).values(
-                        data.tools.map((tool: any, index: number) => ({
-                            name: tool.name || '',
-                            iconCode: tool.iconCode || '',
-                            sortOrder: index,
-                        }))
-                    );
-                }
-            }
+        if (Array.isArray(data.tools)) {
+            queries.push(db.delete(aboutTools));
+            const rows = data.tools.filter((t: any) => t?.name).map((t: any, i: number) => ({ name: t.name, iconCode: t.iconCode || '', sortOrder: i }));
+            if (rows.length) queries.push(db.insert(aboutTools).values(rows));
+        }
 
-            // Replace experiences
-            if (data.experiences) {
-                await tx.delete(experiences);
-                if (data.experiences.length > 0) {
-                    // Insert one by one to avoid bulk insert issues
-                    for (let i = 0; i < data.experiences.length; i++) {
-                        const exp = data.experiences[i];
-                        await tx.insert(experiences).values({
-                            logoUrl: exp.logoUrl || '',
-                            title: exp.title || exp.jobTitle || '',
-                            company: exp.company || '',
-                            dateStart: exp.dateStart || '',
-                            dateEnd: exp.dateEnd || 'Present',
-                            contractType: exp.type || exp.contractType || '',
-                            sortOrder: i,
-                        });
-                    }
-                }
-            }
+        if (Array.isArray(data.experiences)) {
+            queries.push(db.delete(experiences));
+            const rows = data.experiences.filter((e: any) => e?.company || e?.title).map((e: any, i: number) => ({
+                logoUrl: e.logoUrl || '',
+                title: e.title || '',
+                company: e.company || '',
+                dateStart: e.dateStart || '',
+                dateEnd: e.dateEnd || 'Present',
+                contractType: e.contractType || '',
+                description: e.description || '',
+                sortOrder: i,
+            }));
+            if (rows.length) queries.push(db.insert(experiences).values(rows));
+        }
 
-            // Replace certifications
-            if (data.certifications) {
-                await tx.delete(certifications);
-                if (data.certifications.length > 0) {
-                    for (let i = 0; i < data.certifications.length; i++) {
-                        const cert = data.certifications[i];
-                        await tx.insert(certifications).values({
-                            logoUrl: cert.logoUrl || '',
-                            title: cert.title || cert.name || '',
-                            issuer: cert.issuer || '',
-                            dateStart: cert.dateStart || cert.issueDate || '',
-                            dateEnd: cert.dateEnd || '',
-                            sortOrder: i,
-                        });
-                    }
-                }
-            }
+        if (Array.isArray(data.education)) {
+            queries.push(db.delete(education));
+            const rows = data.education.filter((e: any) => e?.school).map((e: any, i: number) => ({
+                school: e.school,
+                degree: e.degree || '',
+                dateStart: e.dateStart || '',
+                dateEnd: e.dateEnd || '',
+                description: e.description || '',
+                sortOrder: i,
+            }));
+            if (rows.length) queries.push(db.insert(education).values(rows));
+        }
 
-            // Replace gallery images
-            if (data.galleryImages) {
-                await tx.delete(galleryImages);
-                if (data.galleryImages.length > 0) {
-                    for (let i = 0; i < data.galleryImages.length; i++) {
-                        const img = data.galleryImages[i];
-                        await tx.insert(galleryImages).values({
-                            imageUrl: img.imageUrl || img.url || '',
-                            sortOrder: i,
-                        });
-                    }
-                }
-            }
-        }).then(async () => {
-            return this.getAboutPage();
-        });
+        if (Array.isArray(data.certifications)) {
+            queries.push(db.delete(certifications));
+            const rows = data.certifications.filter((c: any) => c?.title).map((c: any, i: number) => ({
+                logoUrl: c.logoUrl || '',
+                title: c.title,
+                issuer: c.issuer || '',
+                dateStart: c.dateStart || '',
+                dateEnd: c.dateEnd || '',
+                credentialUrl: c.credentialUrl || '',
+                sortOrder: i,
+            }));
+            if (rows.length) queries.push(db.insert(certifications).values(rows));
+        }
+
+        if (Array.isArray(data.galleryImages)) {
+            queries.push(db.delete(galleryImages));
+            const rows = data.galleryImages.filter((g: any) => g?.imageUrl).map((g: any, i: number) => ({ imageUrl: g.imageUrl, sortOrder: i }));
+            if (rows.length) queries.push(db.insert(galleryImages).values(rows));
+        }
+
+        await runAll(queries);
+        return this.getAboutPage();
     },
 };

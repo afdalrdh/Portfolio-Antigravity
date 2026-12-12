@@ -4,258 +4,121 @@ import { aboutService } from '../services/aboutService.js';
 import { contactService } from '../services/contactService.js';
 import { projectService } from '../services/projectService.js';
 import { aiChatService } from '../services/aiChatService.js';
-import { labsService } from '../services/labsService.js';
+import { craftService } from '../services/craftService.js';
+import { siteService } from '../services/siteService.js';
+import { handle } from './handler.js';
 
 const router = Router();
+const id = (v: string) => Number(v);
 
-// ==================== HOME ====================
-
-router.get('/home', async (_req, res) => {
-    try {
-        const data = await homeService.getHomePage();
-        res.json(data);
-    } catch (error) {
-        console.error('Error fetching home page:', error);
-        res.status(500).json({ error: (error as any)?.message || 'Internal server error' });
-    }
+// Never cache admin responses
+router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
 });
 
-router.put('/home', async (req, res) => {
-    try {
-        const data = await homeService.updateHomePage(req.body);
-        res.json(data);
-    } catch (error) {
-        console.error('Error updating home page:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
+// ---------- Overview ----------
+router.get('/overview', handle(async () => {
+    const [projects, craft, categories, logs] = await Promise.all([
+        projectService.listProjects(false),
+        craftService.listItems(false),
+        craftService.listCategories(),
+        aiChatService.getLogs(),
+    ]);
+    return {
+        projects: { total: projects.length, public: projects.filter((p) => p.visibility === 'public').length },
+        craft: { total: craft.length, categories: categories.length },
+        chats: logs.stats,
+        recentChats: logs.logs.slice(0, 5),
+        deployHookConfigured: Boolean(process.env.VERCEL_DEPLOY_HOOK_URL),
+    };
+}));
 
-// ==================== ABOUT ====================
+// Trigger a Vercel rebuild so prerendered pages (SEO) pick up new content
+router.post('/rebuild', handle(async () => {
+    const hook = process.env.VERCEL_DEPLOY_HOOK_URL;
+    if (!hook) throw new Error('VERCEL_DEPLOY_HOOK_URL is not set in the Vercel environment variables.');
+    const r = await fetch(hook, { method: 'POST' });
+    if (!r.ok) throw new Error(`Deploy hook failed (${r.status})`);
+    return { ok: true };
+}));
 
-router.get('/about', async (_req, res) => {
-    try {
-        const data = await aboutService.getAboutPage();
-        res.json(data);
-    } catch (error) {
-        console.error('Error fetching about page:', error);
-        res.status(500).json({ error: (error as any)?.message || 'Internal server error' });
-    }
-});
+// ---------- Settings (SEO, hero stats, banner, contact) ----------
+router.get('/settings', handle(async () => {
+    const [settings, contact] = await Promise.all([siteService.getSettings(), contactService.getContactPage()]);
+    return { settings, contact };
+}));
+router.put('/settings', handle(async (req) => {
+    const { settings, contact } = req.body || {};
+    if (settings) await siteService.updateSettings(settings);
+    if (contact) await contactService.updateContactPage(contact);
+    const [s, c] = await Promise.all([siteService.getSettings(), contactService.getContactPage()]);
+    return { settings: s, contact: c };
+}));
 
-router.put('/about', async (req, res) => {
-    try {
-        const data = await aboutService.updateAboutPage(req.body);
-        res.json(data);
-    } catch (error) {
-        console.error('Error updating about page:', error);
-        const msg = (error as any)?.message || 'Internal server error';
-        const cause = (error as any)?.cause?.message || '';
-        res.status(500).json({ error: cause ? `${msg} | Cause: ${cause}` : msg });
-    }
-});
+// ---------- Home ----------
+router.get('/home', handle(() => homeService.getHomePage()));
+router.put('/home', handle((req) => homeService.updateHomePage(req.body)));
 
-// ==================== CONTACT ====================
+// ---------- About ----------
+router.get('/about', handle(() => aboutService.getAboutPage()));
+router.put('/about', handle((req) => aboutService.updateAboutPage(req.body)));
 
-router.get('/contact', async (_req, res) => {
-    try {
-        const data = await contactService.getContactPage();
-        res.json(data);
-    } catch (error) {
-        console.error('Error fetching contact page:', error);
-        res.status(500).json({ error: (error as any)?.message || 'Internal server error' });
-    }
-});
+// ---------- Contact (kept for compatibility) ----------
+router.get('/contact', handle(() => contactService.getContactPage()));
+router.put('/contact', handle((req) => contactService.updateContactPage(req.body)));
 
-router.put('/contact', async (req, res) => {
-    try {
-        const data = await contactService.updateContactPage(req.body);
-        res.json(data);
-    } catch (error) {
-        console.error('Error updating contact page:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
+// ---------- Projects ----------
+router.get('/projects', handle(() => projectService.listProjects(false)));
+router.post('/projects/reorder', handle(async (req) => {
+    const { projectIds } = req.body || {};
+    if (!Array.isArray(projectIds)) throw new Error('projectIds must be an array');
+    await projectService.reorderProjects(projectIds);
+    return { ok: true };
+}));
+router.get('/projects/:id', handle((req) => projectService.getProjectById(id(String(req.params.id)))));
+router.post('/projects', handle(async (req, res) => {
+    const p = await projectService.createProject(req.body);
+    res.status(201);
+    return p;
+}));
+router.put('/projects/:id', handle((req) => projectService.updateProject(id(String(req.params.id)), req.body)));
+router.delete('/projects/:id', handle((req) => projectService.deleteProject(id(String(req.params.id)))));
 
-// ==================== PROJECTS ====================
+// ---------- Craft ----------
+router.get('/craft', handle(async () => {
+    const [categories, items] = await Promise.all([craftService.listCategories(), craftService.listItems(false)]);
+    return { categories, items };
+}));
+router.post('/craft/categories', handle((req) => craftService.createCategory(req.body)));
+router.post('/craft/categories/reorder', handle(async (req) => {
+    await craftService.reorderCategories(req.body?.ids || []);
+    return { ok: true };
+}));
+router.put('/craft/categories/:id', handle((req) => craftService.updateCategory(id(String(req.params.id)), req.body)));
+router.delete('/craft/categories/:id', handle(async (req) => ({ ok: await craftService.deleteCategory(id(String(req.params.id))) })));
+router.post('/craft/items', handle((req) => craftService.createItem(req.body)));
+router.post('/craft/items/reorder', handle(async (req) => {
+    await craftService.reorderItems(req.body?.ids || []);
+    return { ok: true };
+}));
+router.put('/craft/items/:id', handle((req) => craftService.updateItem(id(String(req.params.id)), req.body)));
+router.delete('/craft/items/:id', handle(async (req) => ({ ok: await craftService.deleteItem(id(String(req.params.id))) })));
 
-router.get('/projects', async (_req, res) => {
-    try {
-        const data = await projectService.listProjects(false); // all statuses for admin
-        res.json(data);
-    } catch (error) {
-        console.error('Error fetching projects:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.get('/projects/:id', async (req, res) => {
-    try {
-        const project = await projectService.getProjectById(Number(req.params.id));
-        if (!project) {
-            res.status(404).json({ error: 'Project not found' });
-            return;
-        }
-        res.json(project);
-    } catch (error) {
-        console.error('Error fetching project:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.post('/projects', async (req, res) => {
-    try {
-        const project = await projectService.createProject(req.body);
-        res.status(201).json(project);
-    } catch (error) {
-        console.error('Error creating project:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.put('/projects/:id', async (req, res) => {
-    try {
-        const project = await projectService.updateProject(Number(req.params.id), req.body);
-        if (!project) {
-            res.status(404).json({ error: 'Project not found' });
-            return;
-        }
-        res.json(project);
-    } catch (error) {
-        console.error('Error updating project:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.delete('/projects/:id', async (req, res) => {
-    try {
-        const deleted = await projectService.deleteProject(Number(req.params.id));
-        if (!deleted) {
-            res.status(404).json({ error: 'Project not found' });
-            return;
-        }
-        res.json({ message: 'Project deleted', project: deleted });
-    } catch (error) {
-        console.error('Error deleting project:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.post('/projects/reorder', async (req, res) => {
-    try {
-        const { projectIds } = req.body;
-        if (!Array.isArray(projectIds)) {
-            res.status(400).json({ error: 'projectIds must be an array' });
-            return;
-        }
-        await projectService.reorderProjects(projectIds);
-        res.json({ message: 'Projects reordered successfully' });
-    } catch (error) {
-        console.error('Error reordering projects:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-// ==================== AI CHAT ====================
-
-router.get('/ai-chat', async (_req, res) => {
-    try {
-        const data = await aiChatService.getSettings();
-        res.json(data);
-    } catch (error) {
-        console.error('Error fetching AI chat settings:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.put('/ai-chat', async (req, res) => {
-    try {
-        const data = await aiChatService.updateSettings(req.body);
-        res.json(data);
-    } catch (error) {
-        console.error('Error updating AI chat settings:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.get('/ai-chat/logs', async (_req, res) => {
-    try {
-        const logs = await aiChatService.getLogs();
-        res.json(logs);
-    } catch (error) {
-        console.error('Error fetching AI chat logs:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.delete('/ai-chat/logs/session/:sessionId', async (req, res) => {
-    try {
-        const success = await aiChatService.deleteSession(req.params.sessionId);
-        if (!success) {
-            res.status(404).json({ error: 'Session not found or could not be deleted' });
-            return;
-        }
-        res.json({ message: 'Session deleted successfully' });
-    } catch (error) {
-        console.error('Error deleting AI chat session:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.post('/ai-chat/logs/sessions/bulk-delete', async (req, res) => {
-    try {
-        const { sessionIds } = req.body;
-        if (!Array.isArray(sessionIds)) {
-            res.status(400).json({ error: 'sessionIds must be an array' });
-            return;
-        }
-        const success = await aiChatService.deleteSessionsBulk(sessionIds);
-        if (!success) {
-            res.status(500).json({ error: 'Failed to delete sessions' });
-            return;
-        }
-        res.json({ message: 'Sessions deleted successfully' });
-    } catch (error) {
-        console.error('Error deleting bulk AI chat sessions:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-// ==================== LABS ====================
-
-router.get('/labs/creations', async (_req, res) => {
-    try {
-        const data = await labsService.getCreations();
-        res.json(data);
-    } catch (error) {
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.post('/labs/creations', async (req, res) => {
-    try {
-        const data = await labsService.createCreation(req.body);
-        res.json(data);
-    } catch (error) {
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.put('/labs/creations/:id', async (req, res) => {
-    try {
-        const data = await labsService.updateCreation(Number(req.params.id), req.body);
-        res.json(data);
-    } catch (error) {
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-router.delete('/labs/creations/:id', async (req, res) => {
-    try {
-        await labsService.deleteCreation(Number(req.params.id));
-        res.json({ success: true });
-    } catch (error) {
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
+// ---------- AI chat ----------
+router.get('/ai-chat', handle(() => aiChatService.getSettings()));
+router.put('/ai-chat', handle((req) => aiChatService.updateSettings(req.body)));
+router.get('/ai-chat/logs', handle(() => aiChatService.getLogs()));
+router.delete('/ai-chat/logs/session/:sessionId', handle(async (req) => ({ ok: await aiChatService.deleteSession(String(req.params.sessionId)) })));
+router.post('/ai-chat/logs/visitors/bulk-delete', handle(async (req) => {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids)) throw new Error('ids must be an array');
+    return { ok: await aiChatService.deleteVisitorsBulk(ids) };
+}));
+router.post('/ai-chat/logs/sessions/bulk-delete', handle(async (req) => {
+    const { sessionIds } = req.body || {};
+    if (!Array.isArray(sessionIds)) throw new Error('sessionIds must be an array');
+    return { ok: await aiChatService.deleteSessionsBulk(sessionIds) };
+}));
 
 export default router;

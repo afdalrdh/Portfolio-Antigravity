@@ -2,14 +2,34 @@
     "buildCommand": "npm run build",
     "outputDirectory": "apps/web/dist",
     "installCommand": "npm install",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "redirects": [
+        { "source": "/labs", "destination": "/craft", "permanent": true },
+        { "source": "/contact", "destination": "/about", "permanent": true },
+        { "source": "/ai-chat", "destination": "/?chat=open", "permanent": false }
+    ],
     "rewrites": [
+        { "source": "/api/:path*", "destination": "/api/index.js" },
+        { "source": "/((?!api/).*)", "destination": "/app.html" }
+    ],
+    "headers": [
         {
-            "source": "/api/:path*",
-            "destination": "/api/index.js"
+            "source": "/assets/(.*)",
+            "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
         },
         {
-            "source": "/((?!api/).*)",
-            "destination": "/index.html"
+            "source": "/(.*)",
+            "headers": [
+                { "key": "X-Content-Type-Options", "value": "nosniff" },
+                { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+                { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+                { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+            ]
+        },
+        {
+            "source": "/admin(.*)",
+            "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
         }
     ]
 }

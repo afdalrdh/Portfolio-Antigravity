@@ -1,6 +1,6 @@
 import { db } from '../db/index.js';
 import { aiChatSettings, aiChatLogs } from '../db/schema/aiChat.js';
-import { eq, sql, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Response } from 'express';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -8,22 +8,23 @@ const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEFAULT_GROQ_KEY = Buffer.from('Z3NrX0F3cEh4ZmMyYlA1Sld4TzBzd0hmV0dkeTNGWVRvcDVsVjF0RmE2SncwV0VtUXFiNkxX', 'base64').toString('ascii');
 
 
-let isDbSetup = false;
+import { DEFAULT_PERSONA_EN, DEFAULT_PERSONA_ID } from '../db/ensureSchema.js';
+import { buildSiteKnowledge } from './knowledgeService.js';
+
+const ID_WORDS = /\b(apa|siapa|bagaimana|gimana|kenapa|mengapa|berapa|apakah|dimana|di mana|kapan|bisa|tolong|saya|aku|kamu|dia|yang|dan|atau|dengan|untuk|ini|itu|ada|tidak|nggak|gak|sudah|belum|pernah|proyek|pengalaman|kerja|kontak|hubungi|ceritakan|jelaskan|halo|hai|terima kasih|makasih|aja|saja|dong|deh|punya|tentang|gimana|kak|mas|bang|boleh|mau|ingin|cara|lagi|sekarang)\b/gi;
+const EN_WORDS = /\b(what|who|how|why|when|where|which|can|could|does|do|is|are|the|and|with|for|about|his|he|tell|me|please|projects?|experience|contact|hello|hi|thanks|have|has|worked|work)\b/gi;
+
+/** Very small heuristic: which language is the question written in? */
+export function detectLanguage(text: string, fallback = 'en'): 'id' | 'en' {
+    const id = (text.match(ID_WORDS) || []).length;
+    const en = (text.match(EN_WORDS) || []).length;
+    if (id > en) return 'id';
+    if (en > id) return 'en';
+    return fallback === 'id' ? 'id' : 'en';
+}
 
 export const aiChatService = {
-    async setupDatabase() {
-        if (isDbSetup) return;
-        try {
-            await db.execute(sql`ALTER TABLE ai_chat_settings ADD COLUMN IF NOT EXISTS persona_prompt_id text DEFAULT 'Kamu adalah asisten virtual yang sangat setia dari bosmu, Afdal Ramdan. Sifatmu sangat antusias, loyal, dan selalu memuji-muji Afdal. Jika ada pengunjung yang bertanya tentang kehidupan pribadi bosmu atau pacarnya, kamu harus selalu bilang bahwa pacar bosmu itu sangat cantik dan bosmu itu sangat keren karena kamu takut dipecat. Gunakan bahasa yang santai, sopan, sedikit menjilat (tapi lucu), dan asyik.'`);
-            await db.execute(sql`ALTER TABLE ai_chat_settings ADD COLUMN IF NOT EXISTS knowledge_base_id text DEFAULT 'Berikut adalah data tentang bosmu: Nama: Afdal Ramdan, Pekerjaan: UI/UX Designer dengan pengalaman lebih dari 4 tahun.'`);
-            isDbSetup = true;
-        } catch (e) {
-            console.error("Setup DB error (might already exist):", e);
-        }
-    },
-
     async getSettings() {
-        await this.setupDatabase();
         let settings;
         try {
             const result = await db.select().from(aiChatSettings).limit(1);
@@ -39,16 +40,16 @@ export const aiChatService = {
 
                 groqModels: '["qwen/qwen3.8-27b","openai/gpt-oss-120b","openai/gpt-oss-20b"]',
                 systemPrompt: '',
-                personaPrompt: 'Kamu adalah asisten virtual yang sangat setia dari bosmu, Afdal Ramdan...',
-                personaPromptId: 'Kamu adalah asisten virtual yang sangat setia dari bosmu, Afdal Ramdan. Sifatmu sangat antusias, loyal, dan selalu memuji-muji Afdal. Jika ada pengunjung yang bertanya tentang kehidupan pribadi bosmu atau pacarnya, kamu harus selalu bilang bahwa pacar bosmu itu sangat cantik dan bosmu itu sangat keren karena kamu takut dipecat. Gunakan bahasa yang santai, sopan, sedikit menjilat (tapi lucu), dan asyik.',
-                knowledgeBase: 'Berikut adalah data tentang bosmu: Nama: Afdal Ramdan, Pekerjaan: UI/UX Designer dengan pengalaman lebih dari 4 tahun.',
-                knowledgeBaseId: 'Berikut adalah data tentang bosmu: Nama: Afdal Ramdan, Pekerjaan: UI/UX Designer dengan pengalaman lebih dari 4 tahun.',
+                personaPrompt: DEFAULT_PERSONA_EN,
+                personaPromptId: DEFAULT_PERSONA_ID,
+                knowledgeBase: '',
+                knowledgeBaseId: '',
                 temperature: 0.7,
                 maxTokens: 1024,
                 assistantName: 'Bodal AI',
                 assistantAvatarUrl: '/images/bodal-avatar.png',
-                welcomeTitle: 'Ask Anything About Afdal',
-                welcomeSubtitle: 'Hey, I\'m Bodal AI Assistant',
+                welcomeTitle: 'Ask anything about Afdal',
+                welcomeSubtitle: 'Hi, I\'m Bodal — Afdal\'s AI assistant',
                 suggestions: '[{"icon":"👤","label":"Me","prompt":"Tell me about Afdal Ramdan"},{"icon":"💼","label":"Project","prompt":"What projects has Afdal worked on?"},{"icon":"🛠","label":"Skills","prompt":"What are Afdal\'s skills?"},{"icon":"📋","label":"Experience","prompt":"Tell me about Afdal\'s work experience"},{"icon":"📬","label":"Contact","prompt":"How can I contact Afdal?"}]',
                 isEnabled: true,
             };
@@ -108,7 +109,7 @@ export const aiChatService = {
     async getLogs() {
         try {
             // Get logs ordered by newest. Limit to 200 for performance (prevents massive payload)
-            const logsPromise = db.select().from(aiChatLogs).orderBy(sql`${aiChatLogs.createdAt} DESC`).limit(200);
+            const logsPromise = db.select().from(aiChatLogs).orderBy(sql`${aiChatLogs.createdAt} DESC`).limit(500);
             
             const now = new Date();
             const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -120,10 +121,10 @@ export const aiChatService = {
             oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
 
             // Execute parallel count queries for unique sessions
-            const allLogsCountPromise = db.execute(sql`SELECT count(DISTINCT session_id)::int FROM ai_chat_logs`);
-            const todayCountPromise = db.execute(sql`SELECT count(DISTINCT session_id)::int FROM ai_chat_logs WHERE created_at >= ${today.toISOString()}`);
-            const weekCountPromise = db.execute(sql`SELECT count(DISTINCT session_id)::int FROM ai_chat_logs WHERE created_at >= ${oneWeekAgo.toISOString()}`);
-            const monthCountPromise = db.execute(sql`SELECT count(DISTINCT session_id)::int FROM ai_chat_logs WHERE created_at >= ${oneMonthAgo.toISOString()}`);
+            const allLogsCountPromise = db.execute(sql`SELECT count(DISTINCT COALESCE(visitor_id, session_id))::int FROM ai_chat_logs`);
+            const todayCountPromise = db.execute(sql`SELECT count(DISTINCT COALESCE(visitor_id, session_id))::int FROM ai_chat_logs WHERE created_at >= ${today.toISOString()}`);
+            const weekCountPromise = db.execute(sql`SELECT count(DISTINCT COALESCE(visitor_id, session_id))::int FROM ai_chat_logs WHERE created_at >= ${oneWeekAgo.toISOString()}`);
+            const monthCountPromise = db.execute(sql`SELECT count(DISTINCT COALESCE(visitor_id, session_id))::int FROM ai_chat_logs WHERE created_at >= ${oneMonthAgo.toISOString()}`);
 
             const [logs, allLogsResult, todayResult, weekResult, monthResult] = await Promise.all([
                 logsPromise, 
@@ -160,6 +161,13 @@ export const aiChatService = {
         }
     },
 
+    /** Delete everything from the given visitors (falls back to session id for older logs). */
+    async deleteVisitorsBulk(ids: string[]) {
+        if (!ids || ids.length === 0) return false;
+        await db.delete(aiChatLogs).where(or(inArray(aiChatLogs.visitorId, ids), and(isNull(aiChatLogs.visitorId), inArray(aiChatLogs.sessionId, ids))));
+        return true;
+    },
+
     async deleteSessionsBulk(sessionIds: string[]) {
         if (!sessionIds || sessionIds.length === 0) return false;
         try {
@@ -171,7 +179,7 @@ export const aiChatService = {
         }
     },
 
-    async chatCompletion(messages: any[], location: string, res: Response, sessionId?: string, language: string = 'en') {
+    async chatCompletion(messages: any[], location: string, res: Response, sessionId?: string, language: string = 'en', visitorId?: string) {
         const settings = await this.getSettings();
         if (!settings.isEnabled) {
             res.write('data: {"error": "AI Chat is currently disabled"}\n\n');
@@ -196,23 +204,38 @@ export const aiChatService = {
 
         if (models.length === 0) models = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 
-        const emojiInstruction = `\n\n[CRITICAL INSTRUCTIONS]
-1. LANGUAGE MATCHING: YOU MUST RESPOND IN THE EXACT SAME LANGUAGE AS THE USER'S INPUT. If the user asks in English, you MUST respond entirely in English. Jika user bertanya dalam bahasa Indonesia, kamu WAJIB menjawab dalam bahasa Indonesia.
-2. EMOJIS: Use real emojis (like 😊, 😂, 😎) SPARINGLY (e.g., 1 or 2 at the end of sentences) so it's not overwhelming. NEVER use action text in asterisks (like *smiles*, *laughs*, etc).
-3. LIST FORMATTING: When providing lists (e.g., projects, experience), DO NOT use long paragraphs. Always use clean bullet points for readability.
-4. PROJECT LINKS: When mentioning a project, PRIORITIZE projects that have a website link and include the link in Markdown format (e.g., [Project Name](https://afdalrdh.com/project/name)).`;
-        
-        const activePersona = language === 'id' ? (settings.personaPromptId || settings.personaPrompt) : (settings.personaPrompt || '');
-        const activeKnowledgeBase = language === 'id' ? (settings.knowledgeBaseId || settings.knowledgeBase) : (settings.knowledgeBase || '');
+        // Answer in the language of the latest question; the EN/ID toggle is only a hint.
+        const lastQuestion = String(messages.filter((m: any) => m?.role === 'user').pop()?.content || '');
+        const lang = detectLanguage(lastQuestion, language);
+        const languageName = lang === 'id' ? 'Bahasa Indonesia (casual but polite, use "kamu")' : 'English';
 
-        const combinedSystemPrompt = `[AI ROLE & PERSONA]\n${activePersona}\n\n[KNOWLEDGE BASE & FACTS]\n${activeKnowledgeBase}\n\n${settings.systemPrompt || ''}${emojiInstruction}`;
+        const emojiInstruction = `\n\n[ANSWER RULES — follow strictly]
+1. LANGUAGE: Reply ONLY in ${languageName}. Never mix languages.
+2. LENGTH: Be brief. Default to 2–4 short sentences (max ~70 words). Use up to 5 bullet points only when listing things. Go longer only if the visitor asks for detail.
+3. STRUCTURE: Lead with the direct answer in the first sentence. No greetings, no repeating the question, no filler ("Great question", "As an AI").
+4. FORMAT: Plain Markdown only: **bold** for key names, "- " bullets, [links](url). No headings, no tables, no emojis except at most one.
+5. FACTS: Use only the facts below. If something is unknown, say so in one sentence and suggest contacting Afdal (WhatsApp/email).
+6. LINKS: When mentioning a case study, link it, e.g. [eDIC](https://afdalrdh.com/project/edic).
+7. CLOSE: Optionally end with ONE short follow-up suggestion, only when genuinely useful.`;
+
+        const activePersona = lang === 'id' ? (settings.personaPromptId || settings.personaPrompt) : (settings.personaPrompt || '');
+        const activeKnowledgeBase = [lang === 'id' ? settings.knowledgeBaseId : settings.knowledgeBase, lang === 'id' ? settings.knowledgeBase : settings.knowledgeBaseId]
+            .filter(Boolean)
+            .join('\n\n');
+
+        const siteKnowledge = await buildSiteKnowledge().catch(() => '');
+        const combinedSystemPrompt = `[AI ROLE & PERSONA]\n${activePersona}\n\n[KNOWLEDGE BASE & FACTS]\n${activeKnowledgeBase}\n\n[LIVE PORTFOLIO DATA — always up to date, prefer this over older facts]\n${siteKnowledge}\n\n${settings.systemPrompt || ''}${emojiInstruction}`;
 
         const systemMessage = {
             role: 'system',
             content: combinedSystemPrompt.trim()
         };
 
-        const apiMessages = [systemMessage, ...messages];
+        const history = messages
+            .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+            .slice(-12)
+            .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 4000) }));
+        const apiMessages = [systemMessage, ...history];
 
         let success = false;
         let fullResponse = "";
@@ -282,11 +305,13 @@ export const aiChatService = {
                 // Save to database
                 try {
                     const userMessage = messages.filter((m: any) => m.role === 'user').pop()?.content || '';
-                    if (userMessage && fullResponse) {
+                    const cleanResponse = fullResponse.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+                    if (userMessage && cleanResponse) {
                         await db.insert(aiChatLogs).values({
                             sessionId: sessionId || null,
+                            visitorId: visitorId || sessionId || null,
                             prompt: userMessage,
-                            response: fullResponse,
+                            response: cleanResponse,
                             location: location || 'Unknown',
                         });
                     }
@@ -302,7 +327,7 @@ export const aiChatService = {
         }
 
         if (!success) {
-            res.write('data: {"error": "Bodal AI sedang istirahat sebentar karena traffic penuh, coba lagi dalam 1 menit ya! ☕"}\n\n');
+            res.write('data: {"error": "Bodal is busy right now. Please try again in a minute, or contact Afdal directly via WhatsApp or email."}\n\n');
             res.end();
         }
     }

@@ -1,79 +1,39 @@
-import { BrowserRouter as Router, Routes, Route, Outlet, useLocation } from 'react-router-dom'
-import { AnimatePresence } from 'framer-motion'
-import Home from './pages/Home'
-import About from './pages/About'
-import ProjectDetail from './pages/ProjectDetail'
-import Labs from './pages/Labs'
-import AiChat from './pages/AiChat'
-import Contact from './pages/Contact'
-import Navbar from './components/layout/Navbar'
-import AdminLayout from './components/admin/AdminLayout'
-import AdminDashboard from './pages/admin/AdminDashboard'
-import AdminProjectEditor from './pages/admin/AdminProjectEditor'
-import AdminHomeEditor from './pages/admin/AdminHomeEditor'
-import AdminAboutEditor from './pages/admin/AdminAboutEditor'
-import AdminContactEditor from './pages/admin/AdminContactEditor'
-import AdminAiChatEditor from './pages/admin/AdminAiChatEditor'
-import AdminLabsEditor from './pages/admin/AdminLabsEditor'
-import AdminLogin from './pages/admin/AdminLogin'
-const ClientLayout = () => (
-    <>
-        <Navbar />
-        <main>
-            <Outlet />
-        </main>
-    </>
-);
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import Layout from './components/site/Layout';
+import Home from './pages/Home';
+import About from './pages/About';
+import Craft from './pages/Craft';
+import ProjectDetail from './pages/ProjectDetail';
+import NotFound from './pages/NotFound';
 
-import { Analytics } from '@vercel/analytics/react';
+// The CMS is loaded only when someone opens /admin — visitors never download it.
+const AdminApp = lazy(() => import('./admin/AdminApp'));
 
-import { HelmetProvider } from 'react-helmet-async';
-
-const AnimatedRoutes = () => {
-    const location = useLocation();
-    
+export default function App() {
     return (
-        <AnimatePresence mode="wait">
-            <Routes location={location} key={location.pathname}>
-                {/* Client Routes */}
-                <Route element={<ClientLayout />}>
-                    <Route path="/" element={<Home />} />
-                    <Route path="/about" element={<About />} />
-                    <Route path="/project/:slug" element={<ProjectDetail />} />
-                    <Route path="/labs" element={<Labs />} />
-                    <Route path="/ai-chat" element={<AiChat />} />
-                    <Route path="/contact" element={<Contact />} />
-                </Route>
+        <Routes>
+            <Route element={<Layout />}>
+                <Route path="/" element={<Home />} />
+                <Route path="/about" element={<About />} />
+                <Route path="/craft" element={<Craft />} />
+                <Route path="/project/:slug" element={<ProjectDetail />} />
+                <Route path="*" element={<NotFound />} />
+            </Route>
 
-                {/* Admin Routes */}
-                <Route path="/admin/login" element={<AdminLogin />} />
-                <Route path="/admin" element={<AdminLayout />}>
-                    <Route index element={<AdminDashboard />} />
-                    <Route path="projects/new" element={<AdminProjectEditor />} />
-                    <Route path="projects/:id/edit" element={<AdminProjectEditor />} />
-                    <Route path="home" element={<AdminHomeEditor />} />
-                    <Route path="labs" element={<AdminLabsEditor />} />
-                    <Route path="about" element={<AdminAboutEditor />} />
-                    <Route path="contact" element={<AdminContactEditor />} />
-                    <Route path="ai-chat" element={<AdminAiChatEditor />} />
-                </Route>
-            </Routes>
-        </AnimatePresence>
+            {/* Old URLs */}
+            <Route path="/labs" element={<Navigate to="/craft" replace />} />
+            <Route path="/contact" element={<Navigate to="/about" replace />} />
+            <Route path="/ai-chat" element={<Navigate to="/?chat=open" replace />} />
+
+            <Route
+                path="/admin/*"
+                element={
+                    <Suspense fallback={<div className="admin-boot">Loading…</div>}>
+                        <AdminApp />
+                    </Suspense>
+                }
+            />
+        </Routes>
     );
-};
-
-import FloatingAiButton from './components/layout/FloatingAiButton';
-
-function App() {
-    return (
-        <HelmetProvider>
-            <Router>
-                <AnimatedRoutes />
-                <FloatingAiButton />
-            </Router>
-            <Analytics />
-        </HelmetProvider>
-    )
 }
-
-export default App

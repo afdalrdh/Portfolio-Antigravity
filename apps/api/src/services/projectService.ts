@@ -1,6 +1,17 @@
-import { db } from '../db/index';
+import { db } from '../db/index.js';
+import { runAll } from '../db/batch.js';
 import { projects, projectBlocks } from '../db/schema/project.js';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+
+/** First sentence of a text, trimmed to about `max` characters. */
+function firstSentence(text: string, max = 130) {
+    const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    const m = clean.match(/^.*?[.!?](\s|$)/);
+    let out = (m ? m[0] : clean).trim();
+    if (out.length > max) out = out.slice(0, max).replace(/\s+\S*$/, '') + '…';
+    return out;
+}
 
 type BlockInput = {
     type: string;
@@ -16,6 +27,9 @@ type ProjectInput = {
     title: string;
     category?: string;
     slug: string;
+    tagline?: string;
+    summary?: string;
+    role?: string;
     company?: string;
     year?: string;
     liveLink?: string;
@@ -25,171 +39,129 @@ type ProjectInput = {
     blocks?: BlockInput[];
 };
 
-const DEFAULT_PROJECTS = [
-    {
-        id: 1,
-        title: 'Geowisata Landing Page',
-        slug: 'geowisata-landing-page',
-        company: 'Geowisata',
-        year: '2024',
-        liveLink: '',
-        coverImageUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&q=80&w=800',
-        visibility: 'public',
-        sortOrder: 0,
-        blocks: [
-            { id: 1, projectId: 1, type: 'narrative', sortOrder: 0, title: 'About the project', text: 'Geowisata is a tourism platform designed to showcase Indonesia\'s geological wonders.' },
-            { id: 2, projectId: 1, type: 'image_main', sortOrder: 1, imageUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&q=80&w=1200' }
-        ]
-    },
-    {
-        id: 2,
-        title: 'Alpinist Mobile App',
-        slug: 'alpinist-mobile-app',
-        company: 'Alpinist',
-        year: '2024',
-        liveLink: '',
-        coverImageUrl: 'https://images.unsplash.com/photo-1512428559087-560fa5ceab42?auto=format&fit=crop&q=80&w=800',
-        visibility: 'public',
-        sortOrder: 1,
-        blocks: [
-            { id: 3, projectId: 2, type: 'narrative', sortOrder: 0, title: 'About the project', text: 'Alpinist is a mobile application designed for mountain climbing enthusiasts.' }
-        ]
-    },
-    {
-        id: 3,
-        title: 'Fintech Dashboard UI',
-        slug: 'fintech-dashboard-ui',
-        company: 'Runway Inc.',
-        year: '2024',
-        liveLink: 'https://runway.com',
-        coverImageUrl: 'https://images.unsplash.com/photo-1555421689-491a97ff2040?auto=format&fit=crop&q=80&w=800',
-        visibility: 'public',
-        sortOrder: 2,
-        blocks: [
-            { id: 4, projectId: 3, type: 'narrative', sortOrder: 0, title: 'About the project', text: 'Runway is an innovative financial dashboard designed specifically to streamline financial workflows.' }
-        ]
-    },
-    {
-        id: 4,
-        title: 'E-Commerce Experience',
-        slug: 'e-commerce-experience',
-        company: 'ShopX',
-        year: '2023',
-        liveLink: '',
-        coverImageUrl: 'https://images.unsplash.com/photo-1523289333742-be1143f6b766?auto=format&fit=crop&q=80&w=800',
-        visibility: 'public',
-        sortOrder: 3,
-        blocks: [
-            { id: 5, projectId: 4, type: 'narrative', sortOrder: 0, title: 'About the project', text: 'A complete e-commerce redesign focusing on user experience and conversion optimization.' }
-        ]
-    }
-];
+const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+const blockRows = (projectId: number, blocks: BlockInput[]) =>
+    blocks.map((block, index) => ({
+        projectId,
+        type: block.type,
+        sortOrder: index,
+        title: block.title || null,
+        text: block.text || null,
+        imageUrl: block.imageUrl || null,
+        imageUrl2: block.imageUrl2 || null,
+        fontFamily: block.fontFamily || null,
+        colors: Array.isArray(block.colors) ? block.colors.filter(Boolean) : null,
+    }));
 
 export const projectService = {
     async listProjects(onlyPublic = false) {
-        try {
-            if (onlyPublic) {
-                const list = await db.select().from(projects).where(eq(projects.visibility, 'public')).orderBy(projects.sortOrder, projects.createdAt);
-                if (list && list.length > 0) return list;
-            } else {
-                const list = await db.select().from(projects).orderBy(projects.sortOrder, projects.createdAt);
-                if (list && list.length > 0) return list;
-            }
-        } catch (err) {
-            console.warn('DB query failed, using fallback projects:', (err as any)?.message);
+        const query = db.select().from(projects).orderBy(asc(projects.sortOrder), asc(projects.createdAt));
+        const list = onlyPublic ? await query.where(eq(projects.visibility, 'public')) : await query;
+        return list;
+    },
+
+    /** Public projects for cards, each with a one-line `blurb`: tagline, else summary, else the first sentence of the case study. */
+    async listPublicCards() {
+        const list = await this.listProjects(true);
+        const need = list.filter((p: any) => !p.tagline && !p.summary).map((p) => p.id);
+        const firstText = new Map<number, string>();
+        if (need.length) {
+            const blocks = await db.select().from(projectBlocks)
+                .where(and(inArray(projectBlocks.projectId, need), eq(projectBlocks.type, 'narrative')))
+                .orderBy(asc(projectBlocks.sortOrder));
+            for (const b of blocks) if (b.text && !firstText.has(b.projectId)) firstText.set(b.projectId, b.text);
         }
-        return DEFAULT_PROJECTS;
+        return list.map((p: any) => ({ ...p, blurb: p.tagline || firstSentence(p.summary || firstText.get(p.id) || '') }));
     },
 
     async getProjectBySlug(slug: string) {
-        try {
-            const [project] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
-            if (project) {
-                const blocks = await db.select().from(projectBlocks).where(eq(projectBlocks.projectId, project.id)).orderBy(projectBlocks.sortOrder);
-                return { ...project, blocks };
-            }
-        } catch (err) {
-            console.warn('DB query failed, using fallback project:', (err as any)?.message);
-        }
-        return DEFAULT_PROJECTS.find(p => p.slug === slug) || DEFAULT_PROJECTS[0];
+        const [project] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
+        if (!project) return null;
+        const blocks = await db.select().from(projectBlocks).where(eq(projectBlocks.projectId, project.id)).orderBy(asc(projectBlocks.sortOrder));
+        return { ...project, blocks };
+    },
+
+    /** Public case study plus the next project, for the "Next project" link at the bottom. */
+    async getPublicProject(slug: string) {
+        const project = await this.getProjectBySlug(slug);
+        if (!project || project.visibility !== 'public') return null;
+        const list = await this.listProjects(true);
+        const idx = list.findIndex((p) => p.id === project.id);
+        const next = list.length > 1 ? list[(idx + 1) % list.length] : null;
+        const prev = list.length > 2 ? list[(idx - 1 + list.length) % list.length] : null;
+        const pick = (p: any) => (p ? { slug: p.slug, title: p.title, tagline: p.tagline, category: p.category, coverImageUrl: p.coverImageUrl } : null);
+        return { ...project, prev: pick(prev), next: pick(next) };
     },
 
     async getProjectById(id: number) {
         const [project] = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
         if (!project) return null;
-        const blocks = await db.select().from(projectBlocks).where(eq(projectBlocks.projectId, project.id)).orderBy(projectBlocks.sortOrder);
+        const blocks = await db.select().from(projectBlocks).where(eq(projectBlocks.projectId, project.id)).orderBy(asc(projectBlocks.sortOrder));
         return { ...project, blocks };
     },
 
+    async isSlugTaken(slug: string, exceptId?: number) {
+        const cond = exceptId ? and(eq(projects.slug, slug), ne(projects.id, exceptId)) : eq(projects.slug, slug);
+        const rows = await db.select({ id: projects.id }).from(projects).where(cond).limit(1);
+        return rows.length > 0;
+    },
+
     async createProject(data: ProjectInput) {
+        const slug = slugify(data.slug || data.title);
+        if (await this.isSlugTaken(slug)) throw new Error(`The URL slug "${slug}" is already used by another project.`);
         const [project] = await db.insert(projects).values({
             title: data.title,
             category: data.category,
-            slug: data.slug,
+            slug,
+            tagline: data.tagline,
+            summary: data.summary,
+            role: data.role,
             company: data.company,
             year: data.year,
             liveLink: data.liveLink,
             coverImageUrl: data.coverImageUrl,
             visibility: data.visibility || 'draft',
-            sortOrder: data.sortOrder || 0,
+            sortOrder: data.sortOrder ?? 999,
         }).returning();
 
-        if (data.blocks && data.blocks.length > 0) {
-            await db.insert(projectBlocks).values(
-                data.blocks.map((block, index) => ({
-                    projectId: project.id,
-                    type: block.type,
-                    sortOrder: index,
-                    title: block.title,
-                    text: block.text,
-                    imageUrl: block.imageUrl,
-                    imageUrl2: block.imageUrl2,
-                    fontFamily: block.fontFamily,
-                    colors: block.colors,
-                }))
-            );
+        if (data.blocks?.length) {
+            await db.insert(projectBlocks).values(blockRows(project.id, data.blocks));
         }
-
         return this.getProjectById(project.id);
     },
 
     async updateProject(id: number, data: Partial<ProjectInput>) {
         const [existing] = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
         if (!existing) return null;
-
-        await db.update(projects).set({
-            title: data.title ?? existing.title,
-            category: data.category ?? existing.category,
-            slug: data.slug ?? existing.slug,
-            company: data.company ?? existing.company,
-            year: data.year ?? existing.year,
-            liveLink: data.liveLink ?? existing.liveLink,
-            coverImageUrl: data.coverImageUrl ?? existing.coverImageUrl,
-            visibility: data.visibility ?? existing.visibility,
-            sortOrder: data.sortOrder ?? existing.sortOrder,
-            updatedAt: new Date(),
-        }).where(eq(projects.id, id));
-
-        // Replace blocks if provided
-        if (data.blocks) {
-            await db.delete(projectBlocks).where(eq(projectBlocks.projectId, id));
-            if (data.blocks.length > 0) {
-                await db.insert(projectBlocks).values(
-                    data.blocks.map((block, index) => ({
-                        projectId: id,
-                        type: block.type,
-                        sortOrder: index,
-                        title: block.title,
-                        text: block.text,
-                        imageUrl: block.imageUrl,
-                        imageUrl2: block.imageUrl2,
-                        fontFamily: block.fontFamily,
-                        colors: block.colors,
-                    }))
-                );
-            }
+        const slug = data.slug !== undefined ? slugify(data.slug) : existing.slug;
+        if (slug !== existing.slug && (await this.isSlugTaken(slug, id))) {
+            throw new Error(`The URL slug "${slug}" is already used by another project.`);
         }
 
+        const queries: any[] = [
+            db.update(projects).set({
+                title: data.title ?? existing.title,
+                category: data.category ?? existing.category,
+                slug,
+                tagline: data.tagline ?? existing.tagline,
+                summary: data.summary ?? existing.summary,
+                role: data.role ?? existing.role,
+                company: data.company ?? existing.company,
+                year: data.year ?? existing.year,
+                liveLink: data.liveLink ?? existing.liveLink,
+                coverImageUrl: data.coverImageUrl ?? existing.coverImageUrl,
+                visibility: data.visibility ?? existing.visibility,
+                sortOrder: data.sortOrder ?? existing.sortOrder,
+                updatedAt: new Date(),
+            }).where(eq(projects.id, id)),
+        ];
+
+        if (Array.isArray(data.blocks)) {
+            queries.push(db.delete(projectBlocks).where(eq(projectBlocks.projectId, id)));
+            if (data.blocks.length) queries.push(db.insert(projectBlocks).values(blockRows(id, data.blocks)));
+        }
+        await runAll(queries);
         return this.getProjectById(id);
     },
 
@@ -199,12 +171,6 @@ export const projectService = {
     },
 
     async reorderProjects(projectIds: number[]) {
-        return await db.transaction(async (tx) => {
-            for (let i = 0; i < projectIds.length; i++) {
-                await tx.update(projects)
-                    .set({ sortOrder: i })
-                    .where(eq(projects.id, projectIds[i]));
-            }
-        });
+        await runAll(projectIds.map((pid, i) => db.update(projects).set({ sortOrder: i }).where(eq(projects.id, Number(pid)))));
     },
 };

@@ -18,6 +18,8 @@ export const auth = betterAuth({
     }),
     emailAndPassword: {
         enabled: true,
+        // Only the existing admin account can sign in; nobody can register a new one.
+        disableSignUp: true,
     },
     trustedOrigins: [process.env.CORS_ORIGIN || 'http://localhost:5173'],
     advanced: {

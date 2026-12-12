@@ -30,3 +30,7 @@ npm-debug.log*
 apps/api/local-db/
 scratch/
 eng.traineddata
+
+# Build-time prerender output / local test bundles
+apps/web/dist-ssr/
+.testout/

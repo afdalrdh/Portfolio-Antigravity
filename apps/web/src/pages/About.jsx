@@ -1,140 +1,114 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { optimizeImage } from '../utils/optimizeImage';
-import { Helmet } from 'react-helmet-async';
-import { createPortal } from 'react-dom';
+import { useOutletContext } from 'react-router-dom';
 import { publicApi } from '../lib/api';
-import LoadingSpinner from '../components/ui/LoadingSpinner';
-import { renderIcon } from '../utils/renderIcon';
-import './About.css';
+import { useData } from '../lib/data';
+import Seo from '../components/site/Seo';
+import Accordion, { AccordionItem } from '../components/site/Accordion';
+import { ArrowUpRight } from '../components/site/Icons';
+import ContactCta from '../components/site/ContactCta';
+import { linkify, paragraphs, yearRange } from '../utils/text';
+
+const fullRange = (a, b) => [a, b].filter(Boolean).join(' — ');
 
 export default function About() {
-    const [data, setData] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [selectedImg, setSelectedImg] = useState(null)
-
-    useEffect(() => {
-        if (selectedImg) {
-            document.body.style.overflow = 'hidden';
-        } else {
-            document.body.style.overflow = '';
-        }
-        return () => {
-            document.body.style.overflow = '';
-        };
-    }, [selectedImg]);
-
-    useEffect(() => {
-        document.title = "About - Afdal Ramdan";
-    }, []);
-
-    useEffect(() => {
-        publicApi.getAbout()
-            .then(setData)
-            .catch(console.error)
-            .finally(() => setLoading(false))
-    }, [])
-
-    if (loading) {
-        return <LoadingSpinner />
-    }
+    const { site } = useOutletContext();
+    const { data, error } = useData('about', publicApi.getAbout);
+    const s = site?.settings || {};
+    const bio = paragraphs(data?.page?.bio);
+    const [lead, ...rest] = bio;
+    const tools = data?.tools || [];
+    const exps = data?.experiences || [];
+    const edu = (data?.education || []).filter((e) => e.school);
+    const certs = data?.certifications || [];
 
     return (
-        <motion.div 
-            className="container about-page"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            transition={{ duration: 0.3, ease: 'easeOut' }}
-        >
-            <Helmet>
-                <title>About - Afdal Ramdan</title>
-                <meta name="description" content="Learn more about Afdal Ramdan, experience, certifications, and UI/UX design tools." />
-            </Helmet>
-            <section className="about-bio">
-                {data?.page?.bioDescription && (
-                    <div className="bio-paragraphs delay-100 animate-fade-in" dangerouslySetInnerHTML={{ __html: data.page.bioDescription }} />
+        <>
+            <Seo
+                site={site}
+                title="About"
+                path="/about"
+                description={lead || s.siteDescription}
+                type="profile"
+            />
+            <div className={`container page ${data || error ? 'page-ready' : 'page-pending'}`}>
+                <header className="page-head">
+                    <h1 className="page-title">Hey, I'm {(s.siteName || 'Afdal Ramdan').split(' ')[0]}.</h1>
+                </header>
+
+                {error && !data && <p className="muted">Couldn't load this page. Please refresh.</p>}
+
+                {bio.length > 0 && (
+                    <div className="prose about-bio">
+                        <p className="lead">{linkify(lead)}</p>
+                        {rest.map((p, i) => <p key={i}>{linkify(p)}</p>)}
+                    </div>
                 )}
 
-                <div className="tool-icons delay-200 animate-fade-in">
-                    {(data?.tools || []).map((tool, idx) => (
-                        <div key={tool.id || idx} className="tool-icon" title={tool.name}>
-                            {renderIcon(tool.iconCode)}
+                {tools.length > 0 && (
+                    <ul className="chips" aria-label="Skills and tools">
+                        {tools.map((t) => <li key={t.id || t.name} className="chip">{t.name}</li>)}
+                    </ul>
+                )}
+
+                {exps.length > 0 && (
+                    <section className="section" aria-labelledby="exp-title">
+                        <div className="section-head section-head--stack">
+                            <h2 id="exp-title" className="section-title">My work</h2>
+                            <p className="section-sub">Roles and teams I've worked with.</p>
                         </div>
-                    ))}
-                </div>
-            </section>
+                        <Accordion>
+                            {exps.map((e) => (
+                                <AccordionItem key={e.id || e.company + e.title} title={e.company} subtitle={e.title} meta={yearRange(e.dateStart, e.dateEnd)}>
+                                    <p className="acc-detail">{[e.contractType, fullRange(e.dateStart, e.dateEnd)].filter(Boolean).join(' · ')}</p>
+                                    {e.description && paragraphs(e.description).map((p, i) => <p key={i}>{linkify(p)}</p>)}
+                                </AccordionItem>
+                            ))}
+                        </Accordion>
+                    </section>
+                )}
 
-            <hr className="divider delay-200 animate-fade-in" />
-
-            <section className="about-details delay-300 animate-fade-in">
-                <div className="experience-col">
-                    <h2 className="section-title">Experience</h2>
-                    <div className="timeline-list">
-                        {(data?.experiences || []).map(exp => (
-                            <div key={exp.id} className="timeline-item hover-translate">
-                                <div className="timeline-logo font-script">
-                                    {exp.logoUrl ? <img src={exp.logoUrl} alt={exp.company} /> : (exp.company || '').slice(0, 2)}
-                                </div>
-                                <div className="timeline-content">
-                                    <h3 className="timeline-role">{exp.title} <strong>{exp.company}</strong></h3>
-                                    <p className="timeline-duration">
-                                        {exp.dateStart} - {exp.dateEnd}
-                                        {exp.contractType ? ` · ${exp.contractType}` : ''}
-                                    </p>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="cert-col delay-300 animate-fade-in">
-                    <h2 className="section-title">Licenses & certifications</h2>
-                    <div className="timeline-list">
-                        {(data?.certifications || []).map(cert => (
-                            <div key={cert.id} className="timeline-item hover-translate">
-                                <div className="timeline-logo font-script" style={{ backgroundColor: 'var(--bg-secondary)' }}>
-                                    {cert.logoUrl ? <img src={cert.logoUrl} alt={cert.issuer} /> : (cert.issuer || '').slice(0, 2)}
-                                </div>
-                                <div className="timeline-content">
-                                    <h3 className="timeline-role">{cert.title}</h3>
-                                    <p className="timeline-duration">
-                                        {cert.issuer} · {cert.dateStart}
-                                    </p>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </section>
-
-            <section className="gallery-section delay-300 animate-fade-in">
-                <div className="gallery-carousel">
-                    {(data?.galleryImages || []).map((img, idx) => (
-                        <div key={img.id || idx} className="gallery-item hover-lift" onClick={() => setSelectedImg(img.imageUrl)}>
-                            <img src={optimizeImage(img.imageUrl)} alt="Gallery item" loading="lazy" />
+                {edu.length > 0 && (
+                    <section className="section" aria-labelledby="edu-title">
+                        <div className="section-head section-head--stack">
+                            <h2 id="edu-title" className="section-title">Education</h2>
                         </div>
-                    ))}
+                        <Accordion>
+                            {edu.map((e) => (
+                                <AccordionItem key={e.id || e.school} title={e.school} subtitle={e.degree} meta={yearRange(e.dateStart, e.dateEnd)}>
+                                    {(e.description || e.dateStart) ? (
+                                        <>
+                                            {e.dateStart && <p className="acc-detail">{fullRange(e.dateStart, e.dateEnd)}</p>}
+                                            {e.description && paragraphs(e.description).map((p, i) => <p key={i}>{linkify(p)}</p>)}
+                                        </>
+                                    ) : null}
+                                </AccordionItem>
+                            ))}
+                        </Accordion>
+                    </section>
+                )}
+
+                {certs.length > 0 && (
+                    <section className="section" aria-labelledby="cert-title">
+                        <div className="section-head section-head--stack">
+                            <h2 id="cert-title" className="section-title">Licenses & certifications</h2>
+                        </div>
+                        <Accordion>
+                            {certs.map((c) => (
+                                <AccordionItem key={c.id || c.title} title={c.title} subtitle={c.issuer}>
+                                    {c.credentialUrl ? (
+                                        <a className="text-link" href={c.credentialUrl} target="_blank" rel="noopener noreferrer">
+                                            View credential <ArrowUpRight width={14} height={14} />
+                                        </a>
+                                    ) : null}
+                                </AccordionItem>
+                            ))}
+                        </Accordion>
+                    </section>
+                )}
+
+                <div className="section page-cta">
+                    <ContactCta site={site} title={s.aboutCtaTitle || "Let's work together"} text={s.aboutCtaText} />
                 </div>
-            </section>
-
-            <footer className="home-footer delay-300 animate-fade-in">
-                <p className="text-secondary text-sm">
-                    All designs on this website were created by Afdal Ramdan Daman Huri
-                </p>
-                <p className="text-secondary text-sm" style={{ textAlign: 'right' }}>
-                    © 2026 All rights reserved.
-                </p>
-            </footer>
-
-            {/* Lightbox Modal Using Portal */}
-            {selectedImg && createPortal(
-                <div className="lightbox-overlay" onClick={() => setSelectedImg(null)}>
-                    <button className="lightbox-close" onClick={() => setSelectedImg(null)}>&times;</button>
-                    <img src={selectedImg} className="lightbox-img" alt="Enlarged view" onClick={(e) => e.stopPropagation()} />
-                </div>,
-                document.body
-            )}
-        </motion.div>
-    )
+            </div>
+        </>
+    );
 }

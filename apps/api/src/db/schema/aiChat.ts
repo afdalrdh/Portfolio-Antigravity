@@ -33,6 +33,8 @@ export const aiChatSettings = pgTable('ai_chat_settings', {
 export const aiChatLogs = pgTable('ai_chat_logs', {
     id: serial('id').primaryKey(),
     sessionId: text('session_id'),
+    // Stable per-browser id: all chats from one visitor are grouped together in the admin
+    visitorId: text('visitor_id'),
     prompt: text('prompt').notNull(),
     response: text('response').notNull(),
     location: text('location'),

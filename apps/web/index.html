@@ -2,41 +2,50 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
-    <meta name="description" content="Afdal Ramdan is a UI/UX Designer specializing in creating intuitive and visually appealing digital experiences, web design, and mobile app design." />
-    <meta name="keywords" content="Afdal Ramdan, UI/UX Designer, Product Designer, Web Design, Bandung, Indonesia, Portofolio" />
-    <title>Afdal Ramdan - UI/UX Designer</title>
-    <link rel="icon" type="image/png" sizes="192x192" href="https://res.cloudinary.com/dd6rhidl4/image/upload/w_192,h_192,c_fill/v1778329434/Tab-icon_e25oym.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)" />
+    <meta name="author" content="Afdal Ramdan" />
     <link rel="icon" type="image/png" sizes="32x32" href="https://res.cloudinary.com/dd6rhidl4/image/upload/w_32,h_32,c_fill/v1778329434/Tab-icon_e25oym.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="https://res.cloudinary.com/dd6rhidl4/image/upload/w_192,h_192,c_fill/v1778329434/Tab-icon_e25oym.png" />
     <link rel="apple-touch-icon" href="https://res.cloudinary.com/dd6rhidl4/image/upload/w_180,h_180,c_fill/v1778329434/Tab-icon_e25oym.png" />
-    <!-- Lottie Files Web Component -->
-    <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@latest/dist/dotlottie-wc.js" type="module"></script>
-    
-    <!-- JSON-LD Structured Data for SEO / Knowledge Graph -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "Person",
-      "name": "Afdal Ramdan",
-      "alternateName": "Afdal Ramdan",
-      "url": "https://afdalrdh.com",
-      "jobTitle": "UI/UX Designer",
-      "description": "Afdal Ramdan is a UI/UX Designer specializing in creating intuitive and visually appealing digital experiences, web design, and mobile app design.",
-      "image": "https://res.cloudinary.com/dd6rhidl4/image/upload/v1778329434/Tab-icon_e25oym.png",
-      "sameAs": [
-        "https://instagram.com/afdalrdh",
-        "https://dribbble.com/afdalrdh",
-        "https://www.linkedin.com/in/afdalrdh/"
-      ],
-      "mainEntityOfPage": {
-        "@type": "WebSite",
-        "@id": "https://afdalrdh.com"
-      }
-    }
+    <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+    <link rel="dns-prefetch" href="https://res.cloudinary.com" />
+    <!--app-head-->
+    <script>
+      // Set the theme before first paint (saved choice, else OS setting) to avoid a flash.
+      (function () {
+        var d = document.documentElement;
+        d.classList.add('js');
+        try {
+          var t = localStorage.getItem('theme');
+          if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          d.setAttribute('data-theme', t);
+        } catch (e) {}
+        try {
+          // Add ?intro to the URL to see the intro again (handy for testing)
+          if (/[?&]intro\b/.test(location.search)) sessionStorage.removeItem('afdalrdh-intro-seen');
+          if (sessionStorage.getItem('afdalrdh-intro-seen') !== '1' && location.pathname.indexOf('/admin') !== 0) {
+            d.classList.add('intro-on');
+            // Failsafe: never keep the page locked if scripts fail to load
+            setTimeout(function () { d.classList.remove('intro-on'); }, 8000);
+          }
+        } catch (e) {}
+      })();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!--intro-->
+    <div id="intro" class="intro" aria-hidden="true">
+      <div class="intro-mark">
+        <p class="intro-word intro-word--base"><span style="--d:0">a</span><span style="--d:1">f</span><span style="--d:2">d</span><span style="--d:3">a</span><span style="--d:4">l</span><span style="--d:5">r</span><span style="--d:6">d</span><span style="--d:7">h</span><span style="--d:8">.</span></p>
+        <p class="intro-word intro-fill"><span style="--d:0">a</span><span style="--d:1">f</span><span style="--d:2">d</span><span style="--d:3">a</span><span style="--d:4">l</span><span style="--d:5">r</span><span style="--d:6">d</span><span style="--d:7">h</span><span style="--d:8">.</span></p>
+      </div>
+      <p class="intro-count"><b>0</b> / 100</p>
+    </div>
+    <!--/intro-->
+    <div id="root"><!--app-html--></div>
+    <!--app-data-->
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
