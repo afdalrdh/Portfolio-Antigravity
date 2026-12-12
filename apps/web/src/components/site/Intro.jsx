@@ -39,7 +39,8 @@ export default function Intro({ text = 'afdalrdh.', enabled = true }) {
         const fill = el.querySelector('.intro-fill');
         const count = el.querySelector('.intro-count b');
         let start = performance.now();
-        const MIN = 2000; // long enough to watch the wordmark fill up
+        const ENTER = 900; // letters rising in
+        const MIN = 1800; // fill duration (longer if content is still loading)
         const MAX = 6000; // never hold visitors longer than this
         let loaded = document.readyState === 'complete';
         const onLoad = () => { loaded = true; };
@@ -52,34 +53,38 @@ export default function Intro({ text = 'afdalrdh.', enabled = true }) {
         const begin = () => {
             if (begun) return;
             begun = true;
-            start = performance.now();
             el.classList.add('is-ready');
-            // after the letters have risen in, let them bob gently while we wait
-            setTimeout(() => { if (!el.classList.contains('is-leaving')) el.classList.add('is-waving'); }, 1300);
+            // Choreography: letters rise in one by one, then the fill starts counting
+            start = performance.now() + ENTER;
+            setTimeout(() => { if (!el.classList.contains('is-leaving')) el.classList.add('is-waving'); }, ENTER + 400);
             requestAnimationFrame(tick);
         };
         const fontReq = document.fonts?.load ? document.fonts.load('800 100px "Bricolage Grotesque Variable"') : Promise.resolve();
         fontReq.then(begin, begin);
         setTimeout(begin, 1500); // don't wait forever on a slow font
 
-        let shown = 0;
+        let shown = 0; // smoothed value 0–100 (float)
+        let finishing = false;
         const tick = (now) => {
-            const t = Math.min(1, (now - start) / MIN);
+            const t = Math.max(0, Math.min(1, (now - start) / MIN));
             // Count to 100 only once the page, fonts and its content are ready
             const ready = (loaded && fontsReady && isDataReady()) || now - start > MAX;
-            const target = ready && t >= 1 ? 100 : 92;
-            const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; // ease-in-out
-            shown = Math.max(shown, Math.min(target, Math.round(eased * 100)));
+            const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; // ease-in-out timeline
+            const target = ready && t >= 1 ? 100 : Math.min(eased * 100, 92);
+            // glide toward the target instead of jumping, so the fill always moves smoothly
+            shown += (target - shown) * 0.12;
+            if (target === 100 && shown > 99.6) shown = 100;
             // The letters sit between ~10% and ~85% of the line box, so map 0–100% onto that band
-            if (fill) fill.style.setProperty('--p', `${85 - shown * 0.75}%`);
-            if (count) count.textContent = String(shown);
-            if (shown >= 100) {
+            if (fill) fill.style.setProperty('--p', shown < 0.5 ? '100%' : `${87 - shown * 0.77}%`);
+            if (count) count.textContent = String(Math.floor(shown));
+            if (shown >= 100 && !finishing) {
+                finishing = true;
                 setTimeout(() => {
                     el.classList.remove('is-waving');
                     el.classList.add('is-leaving');
                     html.classList.remove('intro-on');
                     setTimeout(() => el.remove(), 1350);
-                }, 250);
+                }, 300);
                 return;
             }
             requestAnimationFrame(tick);

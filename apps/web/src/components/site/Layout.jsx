@@ -23,20 +23,40 @@ export function resumeUrl(site) {
     return l?.url || '';
 }
 
-function ThemeToggle() {
+/** Light/dark theme, shared by the header button and the mobile menu switch. */
+const themeListeners = new Set();
+function useTheme() {
     const [theme, setTheme] = useState('light');
     useEffect(() => {
         setTheme(document.documentElement.getAttribute('data-theme') || 'light');
+        themeListeners.add(setTheme);
+        return () => themeListeners.delete(setTheme);
     }, []);
     const toggle = () => {
-        const next = theme === 'light' ? 'dark' : 'light';
-        setTheme(next);
+        const next = (document.documentElement.getAttribute('data-theme') || 'light') === 'light' ? 'dark' : 'light';
         document.documentElement.setAttribute('data-theme', next);
         try { localStorage.setItem('theme', next); } catch { /* private mode */ }
+        themeListeners.forEach((fn) => fn(next));
     };
+    return [theme, toggle];
+}
+
+function ThemeToggle() {
+    const [theme, toggle] = useTheme();
     return (
-        <button type="button" className="nav-icon" onClick={toggle} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
+        <button type="button" className="nav-icon nav-theme" onClick={toggle} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
             <span className="nav-icon-swap" key={theme}>{theme === 'light' ? <Moon width={16} height={16} /> : <Sun width={16} height={16} />}</span>
+        </button>
+    );
+}
+
+function MobileThemeRow({ tabIndex }) {
+    const [theme, toggle] = useTheme();
+    const dark = theme === 'dark';
+    return (
+        <button type="button" className="mobile-theme" role="switch" aria-checked={dark} onClick={toggle} tabIndex={tabIndex}>
+            <span className="mobile-theme-label">{dark ? <Moon width={16} height={16} /> : <Sun width={16} height={16} />} Dark mode</span>
+            <span className={`switch${dark ? ' is-on' : ''}`} aria-hidden="true"><i /></span>
         </button>
     );
 }
@@ -152,19 +172,21 @@ function Header({ onOpenChat, chatEnabled }) {
                 </button>
             </div>
 
+            <div className={`mobile-scrim${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden="true" />
             <div id="mobile-nav" className={`mobile-menu${open ? ' is-open' : ''}`} aria-hidden={!open}>
                 <nav aria-label="Mobile">
                     {LINKS.map((l, i) => (
                         <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) => `mobile-link${isActive ? ' is-active' : ''}`} style={{ '--i': i }} tabIndex={open ? 0 : -1}>
-                            <span>{l.label}</span>
+                            {l.label}
                         </NavLink>
                     ))}
                     {chatEnabled && (
                         <button type="button" className="mobile-link" style={{ '--i': LINKS.length }} tabIndex={open ? 0 : -1} onClick={() => { setOpen(false); onOpenChat(); }}>
-                            <span>AI Chat ✨</span>
+                            AI Chat <span aria-hidden="true">✨</span>
                         </button>
                     )}
                 </nav>
+                <MobileThemeRow tabIndex={open ? 0 : -1} />
             </div>
         </header>
     );
