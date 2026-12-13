@@ -95,6 +95,17 @@ const items: Item[] = [
         url: '',
         tags: 'Illustration, Pen Tablet',
     },
+    {
+        category: 'graphic-design',
+        title: 'Unmasked Reality T-Shirt',
+        image: '/images/craft/unmasked-reality.jpg',
+        images: ['/images/craft/unmasked-reality-full.jpg'],
+        description: 'Apparel design for DYSL3XIA: a cracked kitsune mask revealing a skull, framed by an arched "Unmasked Reality" wordmark, with a small chest print on the front.',
+        workedAt: '2025',
+        publishedOn: '',
+        url: '',
+        tags: 'Apparel, Illustration',
+    },
 ];
 
 const rows = (r: any): any[] => (Array.isArray(r) ? r : r?.rows ?? []);
