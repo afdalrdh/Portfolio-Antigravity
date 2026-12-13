@@ -593,12 +593,24 @@ html:not(.js) .bubble { opacity: 1; transform: none; }
     .hero { grid-template-columns: 1fr; gap: 20px; padding-top: 40px; padding-bottom: 32px; }
     .hero-avatar { width: 88px; height: 88px; }
     .work-grid { grid-template-columns: 1fr; gap: 28px; }
-    .bento { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 calc(var(--gutter) * -1); padding: 4px var(--gutter) 8px; scroll-padding: 0 var(--gutter); }
+    .bento { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: -12px calc(var(--gutter) * -1) -28px; padding: 12px var(--gutter) 36px; scroll-padding: 0 var(--gutter); }
     .bento::-webkit-scrollbar { display: none; }
-    .bento .bento-card { flex: 0 0 84%; min-height: 320px; scroll-snap-align: start; }
+    .bento .bento-card { flex: 0 0 84%; min-height: 380px; scroll-snap-align: start; }
     .bento .bento-card:not(.is-empty):hover { transform: none; }
     .bento-card { min-height: 280px; padding: 24px; }
-    .bento-card--1 .bento-visual { position: absolute; right: -20px; top: auto; bottom: -50px; width: 70%; height: 55%; }
+    /* Mobile: visuals sit centred at the bottom of every card, a little larger */
+    .bento-card .bento-visual { left: 50%; right: auto; top: auto; transform: translateX(-50%); }
+    .bento-card--1 .bento-visual { bottom: -36px; width: 92%; height: 196px; }
+    .bento-card--1 .bento-shot { width: 80%; left: 10%; right: auto; transform-origin: top center; }
+    .bento-card--1 .bento-shot--1, .bento-card--1:hover .bento-shot--1 { top: 0; transform: scale(.84); }
+    .bento-card--1 .bento-shot--2, .bento-card--1:hover .bento-shot--2 { top: 14px; transform: scale(.92); }
+    .bento-card--1 .bento-shot--3, .bento-card--1:hover .bento-shot--3 { top: 30px; transform: none; }
+    .bento-card--2 .bento-visual { bottom: -34px; width: 94%; height: 200px; }
+    .bento-card--2 .bento-shot--1 { right: 42%; }
+    .bento-card--2 .bento-shot--2 { right: 21%; }
+    .bento-card--2 .bento-shot--3 { right: 0; }
+    .bento-card--3 .bento-visual { left: 24px; right: 24px; transform: none; justify-content: center; }
+    .bento-card--3 .bento-shot { flex-basis: min(30%, 104px); }
     .bento-card h3 { font-size: 20px; }
     .section-title { font-size: 23px; }
     .tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
